@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Phân loại Rác Thông minh (Gemini)</title>
+  <style>
+    body {
+      font-family: "Segoe UI", sans-serif;
+      background: #f4f7fb;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      background: white;
+      max-width: 500px;
+      width: 100%;
+      padding: 25px;
+      border-radius: 16px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.1);
+      text-align: center;
+    }
+    h2 { color: #2e7d32; margin-bottom: 10px; }
+    p { color: #555; font-size: 0.95rem; }
+    .btn {
+      display: inline-block;
+      margin: 6px;
+      padding: 10px 18px;
+      font-size: 1rem;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: 0.25s;
+    }
+    .btn-upload { background: #1976d2; color: white; }
+    .btn-upload:hover { background: #0d47a1; }
+    .btn-camera { background: #ff9800; color: white; }
+    .btn-camera:hover { background: #e65100; }
+    .btn-analyze { background: #2e7d32; color: white; margin-top: 12px; font-weight: bold; }
+    .btn-analyze:disabled { background: #9e9e9e; cursor: not-allowed; }
+    .btn-stop { background: #f44336; color: white; }
+    .btn-stop:hover { background: #b71c1c; }
+    img, video {
+      max-width: 100%;
+      margin-top: 15px;
+      border-radius: 12px;
+      border: 2px solid #ccc;
+    }
+    #preview { display: none; }
+    #cameraContainer { display: none; }
+    #result {
+      margin-top: 20px;
+      font-size: 1.2rem;
+      font-weight: bold;
+      color: #2e7d32;
+      min-height: 24px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h2>🤖 AI Phân loại Rác</h2>
+    <p>Tải ảnh hoặc chụp ảnh trực tiếp để AI phân tích</p>
+
+    <div>
+      <label for="fileInput" class="btn btn-upload">📂 Chọn ảnh</label>
+      <input type="file" id="fileInput" accept="image/*" style="display:none;">
+      <button id="openCameraBtn" class="btn btn-camera">📸 Mở camera</button>
+    </div>
+
+    <!-- Hiển thị camera trực tiếp -->
+    <div id="cameraContainer">
+      <video id="camera" autoplay playsinline></video><br>
+      <button id="captureBtn" class="btn btn-upload">📷 Chụp ảnh</button>
+      <button id="stopCameraBtn" class="btn btn-stop">❌ Tắt camera</button>
+    </div>
+
+    <!-- Hiển thị ảnh sau khi chọn/chụp -->
+    <img id="preview">
+
+    <button id="analyzeBtn" class="btn btn-analyze" disabled>🔍 Phân tích bằng AI</button>
+
+    <div id="result"></div>
+  </div>
+
+<script>
+const API_KEY = "AIzaSyAWCU1IshYJTuj_SmNS0YUB98DHv4lmMQ0"; 
+const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${API_KEY}`;
+
+let selectedImage = null;
+let stream = null;
+
+// Hàm preview ảnh
+function previewImage(file) {
+  selectedImage = file;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById("preview").src = reader.result;
+    document.getElementById("preview").style.display = "block";
+    document.getElementById("analyzeBtn").disabled = false;
+  };
+  reader.readAsDataURL(file);
+}
+
+// Chọn ảnh từ file
+document.getElementById("fileInput").addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (file) previewImage(file);
+});
+
+// Mở camera
+document.getElementById("openCameraBtn").addEventListener("click", async () => {
+  document.getElementById("cameraContainer").style.display = "block";
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    document.getElementById("camera").srcObject = stream;
+  } catch (err) {
+    alert("Không thể mở camera: " + err);
+  }
+});
+
+// Chụp ảnh từ camera
+document.getElementById("captureBtn").addEventListener("click", () => {
+  const video = document.getElementById("camera");
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(video, 0, 0);
+
+  canvas.toBlob((blob) => {
+    selectedImage = new File([blob], "captured.jpg", { type: "image/jpeg" });
+    document.getElementById("preview").src = URL.createObjectURL(blob);
+    document.getElementById("preview").style.display = "block";
+    document.getElementById("analyzeBtn").disabled = false;
+  }, "image/jpeg");
+});
+
+// Tắt camera
+document.getElementById("stopCameraBtn").addEventListener("click", () => {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    document.getElementById("camera").srcObject = null;
+    document.getElementById("cameraContainer").style.display = "none";
+  }
+});
+
+// Gọi API Gemini
+document.getElementById("analyzeBtn").addEventListener("click", async () => {
+  if (!selectedImage) return;
+  document.getElementById("result").innerText = "⏳ AI đang phân tích...";
+
+  const reader = new FileReader();
+  reader.onloadend = async () => {
+    const base64Image = reader.result.split(",")[1];
+
+    try {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { text: "Hãy phân loại loại rác trong ảnh này vào một trong 3 nhóm: 'Rác hữu cơ 🌱', 'Rác tái chế ♻️', hoặc 'Rác độc hại ⚠️'. Trả lời ngắn gọn." },
+              { inline_data: { mime_type: "image/jpeg", data: base64Image } }
+            ]
+          }]
+        })
+      });
+
+      const data = await response.json();
+      console.log("API response:", data);
+
+      if (data.error) {
+        document.getElementById("result").innerText = "❌ API báo lỗi: " + data.error.message;
+      } else if (data.candidates && data.candidates.length > 0) {
+        const reply = data.candidates[0].content.parts[0].text;
+        document.getElementById("result").innerText = "✅ " + reply;
+      } else {
+        document.getElementById("result").innerText = "⚠️ API không trả về kết quả hợp lệ!";
+      }
+
+    } catch (err) {
+      document.getElementById("result").innerText = "❌ Lỗi khi gọi API: " + err;
+    }
+  };
+  reader.readAsDataURL(selectedImage);
+});
+</script>
+
+</body>
+</html>
